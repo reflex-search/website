@@ -317,7 +317,7 @@ Start the MCP (Model Context Protocol) server for AI assistant integration, usin
 rfx mcp
 ```
 
-No flags. MCP clients such as Claude Code start this command themselves; you don't need to run it by hand. The server exposes 17 tools and uses its working directory as the project root. See [MCP Tools](/reference/mcp-tools/) for the complete tool reference.
+No flags. MCP clients such as Claude Code start this command themselves; you don't need to run it by hand. The server lists five tools by default (four more on request) and uses its working directory as the project root. See [MCP Tools](/reference/mcp-tools/) for the complete tool reference.
 
 ---
 

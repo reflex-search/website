@@ -105,9 +105,10 @@ anthropic_model = "claude-3-5-haiku-20241022"
 # openai_compatible_api_key = "..."  # Optional for keyless local servers
 
 [mcp]
-# Set to false to hide the structural analysis tools (find_circular, find_islands,
-# find_unused, analyze_summary, get_transitive_deps) from MCP clients
+# Set to false to hide the `analyze` tool from MCP clients
 enable_structural_tools = true
+# List optional tools: search_ast, gather_context, index_project, check_index_status
+# extra_tools = ["search_ast"]
 ```
 
 If no provider is set, Reflex uses `openai`. If no model is configured, each provider falls back to its default:
@@ -148,7 +149,7 @@ Environment variables override or supplement the config files:
 | `REFLEX_INDEX_BATCH_FILES`, `REFLEX_INDEX_BATCH_BYTES` | Indexing batch size limits (defaults 5000 files, 48 MiB) |
 | `REFLEX_FRESHNESS_TTL_MS` | How long `rfx mcp` / `rfx serve` reuse a freshness check before re-checking the working tree (default 1000 ms) |
 | `REFLEX_MCP_COLUMNAR` | Set to `0` to return the file-grouped `results` array from MCP search tools instead of the columnar format |
-| `REFLEX_MCP_TIMING` | Set to `1` to add per-phase `timings` to MCP `search_code` / `search_regex` responses |
+| `REFLEX_MCP_TIMING` | Set to `1` to add per-phase `timings` to MCP `search_code` responses |
 | `REFLEX_SQLITE_JOURNAL` | SQLite journal mode for `meta.db` (default `WAL`) |
 | `REFLEX_ALLOW_SCHEMA_REBUILD` | Allow `rfx index` to rebuild an index written by a different Reflex version without `--force` |
 
