@@ -1,9 +1,9 @@
 ---
 title: MCP Tools
-description: Complete reference for all 17 MCP tools exposed by Reflex's MCP server.
+description: Reference for the tools exposed by Reflex's MCP server (rfx mcp).
 ---
 
-Reflex's MCP server (`rfx mcp`) exposes 17 tools through the Model Context Protocol. These tools let AI assistants search code, analyze dependencies, and understand your codebase.
+Reflex's MCP server (`rfx mcp`) lists five tools by default: `search_code`, `list_locations`, `find_references`, `get_dependencies` and `analyze`. Four more are [listed on request](#optional-tools), and nine [older names](#deprecated-names) still work. This page describes version 2.8.4.
 
 The server speaks MCP protocol version `2025-11-25` over stdio and uses its working directory as the project root. On `initialize` it also returns an `instructions` string telling the agent to prefer Reflex tools over grep and listing the exact argument names.
 
@@ -35,14 +35,16 @@ Or add it to `.mcp.json` in your project root yourself:
 
 Other MCP clients use the same `command` / `args`. Launch the server from your project directory (the one containing `.reflex/`).
 
-### Hiding the structural tools
+### Optional tools
 
-Five whole-graph analysis tools (`find_circular`, `find_islands`, `find_unused`, `analyze_summary`, `get_transitive_deps`) can be removed from the tool list to save context. Add this to `~/.reflex/config.toml`:
+`search_ast`, `gather_context`, `index_project` and `check_index_status` are not listed by default, because every listed tool costs tokens on every agent turn. Name the ones you want in `~/.reflex/config.toml`:
 
 ```toml
 [mcp]
-enable_structural_tools = false   # default: true
+extra_tools = ["search_ast", "gather_context"]
 ```
+
+`rfx mcp --no-update` lists `index_project` and `check_index_status`. To hide `analyze`, set `enable_structural_tools = false` under `[mcp]`.
 
 ## Argument handling
 
@@ -53,7 +55,7 @@ enable_structural_tools = false   # default: true
 
 ## Freshness
 
-Every search response carries `status` (`"fresh"` or `"stale"`) and `can_trust_results`. A stale response still contains real matches, but it may be incomplete. It includes a `warning` with the changed paths (`files_modified`, `files_added`, `files_deleted`) and `action_required: "index_project"`. Freshness is judged by file content, not by commit, so an uncommitted edit makes the index stale and committing already-indexed content does not.
+Every tool updates a stale index before it answers (`rfx mcp --no-update` turns that off). Every search response carries `status` (`"fresh"` or `"stale"`) and `can_trust_results`. A stale response still contains real matches, but it may be incomplete. It includes a `warning` with the changed paths (`files_modified`, `files_added`, `files_deleted`) and `action_required: "index_project"`. Freshness is judged by file content, not by commit, so an uncommitted edit makes the index stale and committing already-indexed content does not.
 
 ## Search tools
 
@@ -83,6 +85,7 @@ Full-text search. Matches **whole identifiers** by default (`verify_csrf` does n
 |-----------|------|----------|-------------|
 | `pattern` | string | yes | Text to find |
 | `contains` | bool | no | Substring matching, like `grep -F` |
+| `regex` | bool | no | Treat the pattern as a regular expression |
 | `symbols` | bool | no | Symbol definitions only |
 | `kind` | string | no | Symbol kind filter (`function`, `class`, `struct`, …) |
 | `exact` | bool | no | Case-sensitive exact-identifier match |
@@ -118,23 +121,11 @@ With `paths: true` the response is `{status, can_trust_results, paths, total_fil
 
 A list-mode search stops verifying once the page is full, so `total` is a number only when `total_is_exact` is true. Otherwise it's `null` and `approx_total` holds an estimate. Use `mode: "count"` for an exact number.
 
-### `search_regex`
-
-Regular-expression search with the same coverage as `search_code`. Regexes with a literal of 3+ characters (including `(?i)` patterns) still use the trigram index.
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `pattern` | string | yes | Regex pattern |
-| `mode` | `list` \| `count` | no | `count` returns only `{count, pattern}` |
-| `limit` | int | no | Results per page (default: 200, max: 500) |
-| `offset` | int | no | Pagination offset |
-| `paths` | bool | no | Return only unique file paths |
-
-Plus the [common filters](#common-filters). `ignore_case: true` prepends `(?i)`.
+With `regex: true`, patterns containing a literal of 3+ characters (including `(?i)` patterns) still use the trigram index.
 
 ### `search_ast`
 
-Structure-aware search with Tree-sitter S-expression patterns. It's slow, because it bypasses the trigram index and parses every candidate file, so pass `glob` to limit scope.
+*Optional tool.* Structure-aware search with Tree-sitter S-expression patterns. It's slow, because it bypasses the trigram index and parses every candidate file, so pass `glob` to limit scope.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -156,6 +147,8 @@ A symbol's definition plus every usage, in one call. By default it skips matches
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `pattern` | string | yes | Symbol name, e.g. `CacheManager` |
+| `at` | string | no | `path:line` of one definition: keep only its uses |
+| `tests` | bool | no | Only uses inside tests. With `at`, walk the callers up to the tests that reach it |
 | `contains` | bool | no | Substring matching |
 | `ignore_case` | bool | no | Case-insensitive matching |
 | `include_strings` | bool | no | Include matches in strings and comments (default: false) |
@@ -191,37 +184,23 @@ A symbol's definition plus every usage, in one call. By default it skips matches
 
 ### `list_locations`
 
-Every place a pattern occurs, as `{path, line}` pairs with no previews and no limit. It's the cheapest way to enumerate hits.
+Every matching line, grouped by file, with no limit. `preview: true` adds the line text. It's the cheapest way to enumerate hits.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `pattern` | string | yes | Text to find |
 | `contains` | bool | no | Substring matching |
+| `preview` | bool | no | Return `[line, text]` pairs |
 
 Plus the [common filters](#common-filters).
 
 ```json
-{"locations":[{"line":9,"path":"src/cli/ask.rs"},{"line":1258,"path":"src/cli/mod.rs"}],"status":"fresh","total_locations":2}
-```
-
-### `count_occurrences`
-
-Total occurrences and file count, without loading content.
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `pattern` | string | yes | Text to find |
-| `contains` | bool | no | Substring matching |
-| `symbols` | bool | no | Count definitions only |
-| `kind` | string | no | Symbol kind filter |
-
-Plus the [common filters](#common-filters).
-
-```json
-{"files":2,"pattern":"handle_ask","status":"fresh","total":2}
+{"can_trust_results":true,"locations":{"src/cli/ask.rs":[9],"src/cli/mod.rs":[1258]},"status":"fresh","total_locations":2}
 ```
 
 ## Index tools
+
+Both are [optional tools](#optional-tools).
 
 ### `index_project`
 
@@ -263,96 +242,61 @@ Path matching is fuzzy: exact paths, fragments, or bare filenames all work. Only
 
 ### `get_dependencies`
 
-Every import of a single file.
+What a file imports, or what imports it.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `path` | string | yes | File path |
+| `reverse` | bool | no | Return the files that import this one |
+| `depth` | int | no | Follow imports this many levels |
 
 ```json
-[{"line":1,"path":"src/cache.rs"},{"line":2,"path":"anyhow","symbols":["Context","Result"]}]
+{"status":"fresh","can_trust_results":true,"dependencies":[{"line":5,"path":"crate::escape","import_type":"internal","resolved_paths":["crates/cli/src/escape.rs"],"symbols":["escape","escape_os"]}]}
 ```
 
-### `get_dependents`
-
-Every file that imports the given file. Returns an array of paths.
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `path` | string | yes | File path |
-
-### `get_transitive_deps`
-
-Walk the dependency tree of a file. Returns `[{path, depth}]`. *Structural tool.*
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `path` | string | yes | File path |
-| `depth` | int | no | Max traversal depth (default: 3) |
+With `reverse: true` the list is `dependents`.
 
 ## Analysis tools
 
-Paginated analysis tools return `{pagination, results}` with a default page size of 200.
+### `analyze`
 
-### `find_hotspots`
-
-Files ranked by how many other files import them. Returns `[{path, import_count}]`.
+Questions about the whole import graph.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `min_dependents` | int | no | Minimum dependents to include (default: 2) |
-| `sort` | `asc` \| `desc` | no | Sort order (default: `desc`) |
-| `limit` | int | no | Page size (default: 200) |
+| `kind` | string | yes | `summary`, `hotspots`, `circular`, `unused` or `islands` |
+| `min_dependents` | int | no | `summary`, `hotspots`: threshold (default: 2) |
+| `min_island_size` | int | no | `islands`: minimum files |
+| `max_island_size` | int | no | `islands`: maximum files |
+| `sort` | `asc` \| `desc` | no | Sort order |
+| `limit` | int | no | Page size |
 | `offset` | int | no | Pagination offset |
-
-### `find_circular`
-
-Circular dependency chains. Returns `[{paths: ["a.rs", "b.rs", "a.rs"]}]`, longest first by default. *Structural tool.*
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `sort` | `asc` \| `desc` | no | Sort by cycle length (default: `desc`) |
-| `limit` | int | no | Page size (default: 200) |
-| `offset` | int | no | Pagination offset |
-
-### `find_unused`
-
-Files that no other file imports. Entry points such as `main.rs` show up here by design. *Structural tool.*
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `limit` | int | no | Page size (default: 200) |
-| `offset` | int | no | Pagination offset |
-
-### `find_islands`
-
-Disconnected components of the import graph. Returns `[{island_id, size, paths}]`, largest first by default. *Structural tool.*
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `min_island_size` | int | no | Minimum files per island (default: 2) |
-| `max_island_size` | int | no | Maximum files per island (default: 500 or 50% of files) |
-| `sort` | `asc` \| `desc` | no | Sort by size (default: `desc`) |
-| `limit` | int | no | Page size (default: 200) |
-| `offset` | int | no | Pagination offset |
-
-### `analyze_summary`
-
-Aggregate counts, to decide which analysis to drill into. *Structural tool.*
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `min_dependents` | int | no | Hotspot threshold (default: 2) |
 
 ```json
-{"circular_dependencies":1,"hotspots":68,"islands":187,"min_dependents":2,"unused_files":24}
+{"status":"fresh","can_trust_results":true,"circular_dependencies":26,"hotspots":53,"islands":4,"min_dependents":2,"unused_files":3}
 ```
+
+## Deprecated names
+
+These still work, are not listed, and return a deprecation warning.
+
+| Old name | Use instead |
+|----------|-------------|
+| `search_regex` | `search_code` with `regex: true` |
+| `count_occurrences` | `search_code` with `mode: "count"` |
+| `get_dependents` | `get_dependencies` with `reverse: true` |
+| `get_transitive_deps` | `get_dependencies` with `depth` |
+| `find_hotspots` | `analyze` with `kind: "hotspots"` |
+| `find_circular` | `analyze` with `kind: "circular"` |
+| `find_unused` | `analyze` with `kind: "unused"` |
+| `find_islands` | `analyze` with `kind: "islands"` |
+| `analyze_summary` | `analyze` with `kind: "summary"` |
 
 ## Context tools
 
 ### `gather_context`
 
-Collect codebase orientation: project structure, frameworks, entry points, and file statistics. With no parameters, all context types are gathered. Returns prose, not JSON.
+*Optional tool.* Collect codebase orientation: project structure, frameworks, entry points, and file statistics. With no parameters it returns the project type and entry points. Returns prose, not JSON.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

@@ -3,7 +3,7 @@ title: AI Integration
 description: Connect Reflex to AI coding assistants via MCP and JSON output.
 ---
 
-Reflex is designed for AI coding workflows. It provides an MCP server with 17 tools, structured JSON output for agent pipelines, and a freshness check on every response so agents know when results may be incomplete.
+Reflex is designed for AI coding workflows. It provides an MCP server with five tools by default, structured JSON output for agent pipelines, and a freshness check on every response so agents know when results may be incomplete.
 
 ## MCP server
 
@@ -41,7 +41,7 @@ Or create `.mcp.json` in your project root yourself:
 }
 ```
 
-Once configured, Claude can search your codebase, find references, analyze dependencies, and check index freshness through 17 MCP tools. On connect, the server also sends instructions telling the agent to prefer Reflex over grep and which argument names to use. See [MCP Tools Reference](/reference/mcp-tools/) for the complete tool list.
+Once configured, Claude can search your codebase, find references, analyze dependencies, and check how fresh each answer is. On connect, the server also sends instructions telling the agent to prefer Reflex over grep and which argument names to use. See [MCP Tools Reference](/reference/mcp-tools/) for the complete tool list.
 
 ## JSON output for agent pipelines
 
@@ -176,6 +176,6 @@ rfx ask "find auth" --additional-context "$(rfx context --framework)"
 
 ## Next steps
 
-- [MCP Tools Reference](/reference/mcp-tools/) — all 17 MCP tools with parameters
+- [MCP Tools Reference](/reference/mcp-tools/) — every MCP tool with its parameters
 - [AI Query Assistant](/guides/ai-query-assistant/) — `rfx ask` for conversational code queries
 - [CLI Commands](/reference/cli-commands/) — full JSON output reference
